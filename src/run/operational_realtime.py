@@ -11,6 +11,9 @@ from src.config.paths import PATH_POSPROC
 from src.run.curves import CurvesRunConfig, run_curves
 from src.run.realtime import RealtimeRunConfig, run_realtime
 from src.run.common import select_calibrations, select_variables, validate_month
+from src.run.copernicus_hindcast_readiness import (
+    ensure_copernicus_hindcasts_ready,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -46,6 +49,16 @@ def parse_args() -> argparse.Namespace:
         "--skip-products",
         action="store_true",
         help="Repassa --skip-products para realtime.",
+    )
+    parser.add_argument(
+        "--skip-hindcast-download",
+        action="store_true",
+        help="No Copernicus, apenas audita e nao baixa hindcasts ausentes.",
+    )
+    parser.add_argument(
+        "--skip-hindcast-interpolation",
+        action="store_true",
+        help="No Copernicus, apenas audita e nao interpola hindcasts ausentes.",
     )
     existing_curves_group = parser.add_mutually_exclusive_group()
     existing_curves_group.add_argument(
@@ -107,6 +120,25 @@ def run_operational_realtime(args: argparse.Namespace) -> None:
         args.year,
         args.month,
     )
+
+    if (
+        args.base == "copernicus"
+        and not args.skip_realtime
+        and not args.skip_products
+    ):
+        logger.info("Executando etapa: prontidao dos hindcasts Copernicus")
+        ensure_copernicus_hindcasts_ready(
+            args.month,
+            select_variables(args.var),
+            download_missing=not getattr(args, "skip_hindcast_download", False),
+            interpolate_missing=not getattr(
+                args,
+                "skip_hindcast_interpolation",
+                False,
+            ),
+            logger=logger,
+        )
+        logger.info("Etapa concluida: prontidao dos hindcasts Copernicus")
 
     if not args.skip_realtime:
         run_realtime_step(args)

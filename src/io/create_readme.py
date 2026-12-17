@@ -24,14 +24,14 @@ def build_multimodel_readme(base: str) -> str:
         f"# {base_title} Multimodel {multimodel_version}",
         "",
         (
-            "Este diretorio contem os arquivos NetCDF pos-processados da "
-            f"previsao sazonal para a versao {multimodel_version} do "
+            "Este diretorio contem os arquivos NetCDF pós-processados da "
+            f"previsão sazonal para a versão {multimodel_version} do "
             f"multimodelo {base_title}."
         ),
         "",
         "## Modelos incluidos",
         "",
-        "| Modelo | Titulo | Versao | Diretorio |",
+        "| Modelo | Titulo | Versão | Diretorio |",
         "|---|---|---:|---|",
     ]
 
@@ -48,15 +48,7 @@ def build_multimodel_readme(base: str) -> str:
             "## Configuracao de origem",
             "",
             "Gerado a partir de `src/config/models.yaml`.",
-            "",
-            "## Observacao",
-            "",
-            (
-                "Mudancas na lista de modelos, nas versoes dos modelos ou na "
-                "versao do multimodelo alteram o significado cientifico desta "
-                "versao."
-            ),
-            "",
+            ""
         ]
     )
 

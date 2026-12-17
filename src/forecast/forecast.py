@@ -1,5 +1,5 @@
 import xarray as xr
-from src.config.config_models import build_model_dir_name, get_dim_names
+from src.config.config_models import build_model_dir_name, get_dim_names, select_multimodel_members, forecast_file_path
 from src.processing.data_processing import (
     build_periods_model,
     drop_auxiliary_coords,
@@ -25,6 +25,7 @@ class Forecast:
         self.year_fcst = year_fcst
         self.month_fcst = month_fcst
         self.models_available = models_available
+        self.multimodel_members = select_multimodel_members(models_available)
 
         self.periods = get_periods_aggregation()
 
@@ -36,15 +37,15 @@ class Forecast:
 
         name_model = build_model_dir_name(model)
 
-        file_path = (
-            PATH_FCST /
-            self.base /
-            name_model /
-            str(self.year_fcst) /
-            f"{self.var}_monthly_{name_model}_fcst_interp_{self.year_fcst}{self.month_fcst:02d}01.nc"
+        file_path = forecast_file_path(
+            self.base, model, self.var, self.year_fcst, self.month_fcst,
+            interpolated=True,
         )
 
         ds = xr.open_dataset(file_path, decode_times=False)
+        if model == "echam":
+            from src.data.echam_forecast import normalize_echam_forecast
+            ds = normalize_echam_forecast(ds, self.year_fcst, self.month_fcst)
 
         ds = ds.squeeze()
         
@@ -59,7 +60,7 @@ class Forecast:
         dims = get_dim_names(self.base, model)
 
         #Média Ensemble
-        if model != "echam":
+        if dims["member"] in da.dims:
             da = da.mean(dim=dims["member"], skipna=True)
 
         #Conversão de precipitação (m/s -> mm/dia)
@@ -99,7 +100,7 @@ class Forecast:
 
         model_fcsts = {}
         
-        for model in self.models_available: 
+        for model in self.multimodel_members:
 
             model_fcsts[model] = self.calculate_periods(model)
 
@@ -110,7 +111,7 @@ class Forecast:
         a partir dos modelos disponíveis'''  
 
         # Verifica se há mais de um modelo disponível
-        if len(self.models_available) < 2:
+        if len(self.multimodel_members) < 2:
             raise ValueError(
                 "São necessários pelo menos 2 modelos para calcular o multimodelo."
             )
@@ -124,7 +125,7 @@ class Forecast:
             arrays = [
                 fcst_models[model][period]
                 .expand_dims(model=[model])
-                for model in self.models_available
+                for model in self.multimodel_members
             ]
 
             multimodel[period] = (
@@ -143,52 +144,3 @@ class Forecast:
             return self.build_multimodel()
             
         return self.calculate_periods(model)
-    
-    # def get_periods_aggregation_fcst(
-    #         self, 
-    #         model: str,
-    #         data: xr.DataArray,
-    # ) -> dict[str, xr.DataArray]:
-    #     '''Gera os agregados (acumulados/médias) para os trimestres e meses.
-    #     Importante: os períodos mensais devem vir antes dos sazonais no arquivo de configuração'''
-
-    #     periods_fcst = {} 
-
-    #     for period, (start, end) in self.periods.items():
-
-    #         is_mensal = period.startswith("mnth") 
-
-    #         if is_mensal:
-
-    #             new_date = date(self.year_fcst, self.month_fcst, 1) + relativedelta(months=start) #soma um mes
-                
-    #             ndays = calendar.monthrange(
-    #                 new_date.year, 
-    #                 new_date.month
-    #             )[1]
-
-    #             sel = select_month(start, end, data)    
-
-    #             if model != "echam" and self.var == "prec":
-    #                 sel = sel * ndays  
-    #             elif self.var == "t2mt":
-    #                 sel = sel - 273.15 
-
-    #             periods_fcst[period] = sel.squeeze()
-
-    #         else:
-
-    #             if model != "echam" and self.var == "prec":   
-    #                 periods_fcst[period] = aggregate_season(
-    #                     period,
-    #                     periods_fcst
-    #                 )        
-                    
-    #             elif model == "echam" or self.var == "t2mt":
-    #                 periods_fcst[period] = aggregate_season(
-    #                     period,
-    #                     periods_fcst,
-    #                     mean = True
-    #                 )        
-
-    #     return periods_fcst

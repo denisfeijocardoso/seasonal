@@ -28,14 +28,16 @@ def build_realtime_products(
     obs_statistics = Observation(
         base,
         var,
-        month_fcst
+        month_fcst,
+        echam_labels=model_target == "echam",
     ).compute_statistics()
 
     hcst_statistics =  Hindcast(
         base,
         var,
         month_fcst,
-        models_available
+        models_available,
+        align_echam=model_target == "multimodel",
     ).compute_statistics(model_target)
 
     realtime_forecast = Forecast(

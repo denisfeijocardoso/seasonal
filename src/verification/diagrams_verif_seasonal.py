@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,14 +13,19 @@ import matplotlib.patches as patches
 import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
-from sklearn.calibration import calibration_curve
 from sklearn.metrics import roc_auc_score, roc_curve
 
-from src.config.config_models import build_model_dir_name, build_model_title
+from src.config.config_models import (
+    build_display_model_title,
+    build_model_dir_name,
+    build_model_title,
+)
 from src.config.loader import get_periods_aggregation
 from src.io.realtime_writer import compute_period_names
 from src.plotting.seasonal_map_common import (
     BASE_PREFIX,
+    REGIONS as MAP_REGIONS,
+    Region,
     calibration_file_suffix,
     calibration_output_suffix,
     forecast_date,
@@ -45,26 +51,30 @@ DIAGRAM_PRODUCTS = (
 
 DIAGRAM_PERIODS = tuple(get_periods_aggregation().keys())
 
-REGIONS = {
-    "gl": {"lat": (9, 64), "lon": (1, 144)},
-    "af": {"lat": (21, 52), "lon": (24, 132)},
-    "aa": {"lat": (33, 68), "lon": (27, 72)},
-    "au": {"lat": (17, 46), "lon": (45, 76)},
-    "eu": {"lat": (49, 68), "lon": (24, 132)},
-    "an": {"lat": (33, 64), "lon": (77, 124)},
-    "pa": {"lat": (25, 48), "lon": (42, 114)},
-    "as": {"lat": (13, 42), "lon": (109, 132)},
-    "ne": {"lat": (45, 68), "lon": (1, 144)},
-    "se": {"lat": (5, 29), "lon": (1, 144)},
-    "tr": {"lat": (29, 44), "lon": (1, 144)},
-    "am": {"lat": (28, 39), "lon": (112, 125)},
-}
+# Definicao antiga por indices (base 1), mantida para eventual reversao:
+# REGIONS = {
+#     "gl": {"lat": (9, 64), "lon": (1, 144)},
+#     "af": {"lat": (21, 52), "lon": (24, 132)},
+#     "aa": {"lat": (33, 68), "lon": (27, 72)},
+#     "au": {"lat": (17, 46), "lon": (45, 76)},
+#     "eu": {"lat": (49, 68), "lon": (24, 132)},
+#     "an": {"lat": (33, 64), "lon": (77, 124)},
+#     "pa": {"lat": (25, 48), "lon": (42, 114)},
+#     "as": {"lat": (13, 42), "lon": (109, 132)},
+#     "ne": {"lat": (45, 68), "lon": (1, 144)},
+#     "se": {"lat": (5, 29), "lon": (1, 144)},
+#     "tr": {"lat": (29, 44), "lon": (1, 144)},
+#     "am": {"lat": (28, 39), "lon": (112, 125)},
+# }
+
+# Os diagramas usam a mesma fonte de limites geograficos dos mapas Python.
+REGIONS = {region.name: region for region in MAP_REGIONS}
 
 MODEL_LABELS = {
     "nmme": {
-        "canesm": "CanESM5 (NMME)",
-        "cfs": "CFSv2 (NMME)",
-        "gemnemo": "GEM5.2_NEMO (NMME)",
+        "canesm": f"{build_model_title('canesm')} (NMME)",
+        "cfs": f"{build_model_title('cfs')} (NMME)",
+        "gemnemo": f"{build_model_title('gemnemo')} (NMME)",
         "ccsm": "NCAR_CCSM4 (NMME)",
         "cesm": "NCAR_CESM1 (NMME)",
         "geos": "NASA_GEOSS2S (NMME)",
@@ -78,10 +88,10 @@ MODEL_LABELS = {
         "meteofr": "Meteo-France_s9 (C3S)",
         "dwd": "DWD_s22 (C3S)",
         "cmcc": "CMCC_s4 (C3S)",
-        "ncep": "NCEP_s2 (C3S)",
+        "ncep": f"{build_model_title('ncep')} (C3S)",
         "jma": "JMA_s4 (C3S)",
-        "eccc4": "ECCC_s4 (C3S)",
-        "eccc5": "ECCC_s5 (C3S)",
+        "eccc4": f"{build_model_title('eccc4')} (C3S)",
+        "eccc5": f"{build_model_title('eccc5')} (C3S)",
         "bom": "BOM_s2 (C3S)",
         "bam": "CPTEC_BAM1.2",
     },
@@ -258,10 +268,6 @@ def get_titles(
         "nmme": "(1991 - 2020)",
         "copernicus": "(1993 - 2016)",
     }
-    base_labels = {
-        "nmme": "MULTIMODEL NMME + CPTEC",
-        "copernicus": "MULTIMODEL CS3 + CPTEC",
-    }
     calib_labels = {
         "regr": "REGR.",
         "cox": "COX",
@@ -281,22 +287,17 @@ def get_titles(
         title2 = f"{var_names[var]} {product_suffix[product]} {base_years[base]}"
 
     if model == "multimodel":
+        group = {"nmme": "A", "copernicus": "B"}[base]
         if calib == "nocalib":
-            title1 = f"{base_labels[base]} REF:{ref_labels[var]}"
+            model_label = f"MULTIMODEL (GROUP {group})"
         else:
-            title1 = (
-                f"{base_labels[base]} ({calib_labels[calib]}) "
-                f"REF:{ref_labels[var]}"
-            )
+            model_label = f"CALIBR. MULTIMODEL (GROUP {group}, {calib_labels[calib]})"
     else:
         model_label = MODEL_LABELS.get(base, {}).get(model, build_model_title(model))
-        if calib == "nocalib":
-            title1 = f"{model_label} REF:{ref_labels[var]}"
-        else:
-            title1 = (
-                f"{model_label} ({calib_labels[calib]}) "
-                f"REF:{ref_labels[var]}"
-            )
+        model_label = model_label.replace(" (NMME)", "").replace(" (C3S)", "")
+        if calib != "nocalib":
+            model_label = f"CALIBR. {model_label} ({calib_labels[calib]})"
+    title1 = f"{model_label} REF: {ref_labels[var]}"
 
     return title1, title2
 
@@ -378,22 +379,48 @@ def _get_dataarray(
 def _region_samples(
     binobs_data: xr.DataArray,
     prob_data: xr.DataArray,
-    coords: dict[str, tuple[int, int]],
+    region: Region,
 ) -> tuple[np.ndarray, np.ndarray]:
-    lat_start, lat_end = coords["lat"]
-    lon_start, lon_end = coords["lon"]
+    binobs_region = _select_geographic_region(binobs_data, region)
+    prob_region = _select_geographic_region(prob_data, region)
 
-    binobs_region = binobs_data.values[:, lat_start:lat_end + 1, lon_start:lon_end + 1]
-    prob_region = prob_data.values[:, lat_start:lat_end + 1, lon_start:lon_end + 1]
-
-    obs = binobs_region.ravel()
-    prob = prob_region.ravel()
+    obs = binobs_region.values.ravel()
+    prob = prob_region.values.ravel()
 
     mask = ~np.isnan(obs) & ~np.isnan(prob)
     obs = obs[mask].astype(int)
     prob = prob[mask]
 
     return obs, prob
+
+
+def _select_geographic_region(data: xr.DataArray, region: Region) -> xr.DataArray:
+    """Seleciona uma regiao pelos limites usados nos mapas Python.
+
+    As longitudes sao comparadas em 0--360 e regioes que cruzam Greenwich
+    usam a uniao dos intervalos dos dois lados do meridiano.
+    """
+    if "lat" not in data.coords or "lon" not in data.coords:
+        raise ValueError("Dados dos diagramas precisam ter coordenadas lat e lon")
+
+    lat_mask = (data.lat >= region.lat_min) & (data.lat <= region.lat_max)
+    longitude_span = region.lon_max - region.lon_min
+    normalized_lon = data.lon % 360
+
+    if abs(longitude_span) >= 360:
+        lon_mask = xr.ones_like(data.lon, dtype=bool)
+    else:
+        lon_min = region.lon_min % 360
+        lon_max = region.lon_max % 360
+        if lon_min <= lon_max:
+            lon_mask = (normalized_lon >= lon_min) & (normalized_lon <= lon_max)
+        else:
+            lon_mask = (normalized_lon >= lon_min) | (normalized_lon <= lon_max)
+
+    selected = data.where(lat_mask & lon_mask, drop=True)
+    if selected.sizes.get("lat", 0) == 0 or selected.sizes.get("lon", 0) == 0:
+        raise ValueError(f"Grade sem pontos na regiao {region.name}")
+    return selected
 
 
 def _diagram_output_files(
@@ -445,9 +472,9 @@ def _plot_roc_diagram(
     plt.xlabel("FALSE ALARM RATE", fontsize=8)
     plt.ylabel("HIT RATE", fontsize=8)
     plt.title(
-        f"{title1}"
+        f"ROC DIAGRAM: {title1}"
         f"\n{title2}\n"
-        f"ISSUED: {issued_label} VALID FOR {valid_label}",
+        f"ISSUED: {issued_label}  VALID FOR {valid_label}",
         fontsize=9,
     )
     plt.text(0.5, 0.2, f"ROC AREA = {roc_auc:.2f}", fontsize=8)
@@ -475,25 +502,26 @@ def _plot_reliability_diagram(
     if skip_existing and output_file.exists():
         return False
 
-    prob = np.clip(prob, 0, 1)
-    prob_true, prob_pred = calibration_curve(obs, prob, n_bins=10)
+    title1 = re.sub(r"\bMULTIMODEL ([AB])\b", r"MULTIMODEL (GROUP \1)", title1)
+    title1 = re.sub(r"\(REF:\s*(ERA5|GPCP)\)", r"REF: \1", title1)
+
+    # Replica o R do fluxo BAM/Jaci: arredonda antes de distribuir as
+    # probabilidades nos intervalos fechados a direita.
+    prob = np.round(np.clip(prob, 0, 1), 1)
+    prob_pred, prob_true = _reliability_curve_r(obs, prob)
 
     plt.figure(figsize=(4, 4))
 
-    if calibration == "cox" and product == "positiveanom":
-        bin_counts, _ = np.histogram(1 - prob, bins=np.linspace(0, 1, 11))
-    else:
-        bin_counts, _ = np.histogram(prob, bins=np.linspace(0, 1, 11))
+    bin_centers, bin_heights = _attribute_histogram(prob)
 
-    total = bin_counts.sum()
-    if total == 0:
+    if bin_heights is None:
         plt.close()
         logger.warning("Sem bins validos para reliability: %s", output_file)
         return False
 
     bin_width = 0.0008
     ax = plt.gca()
-    for x, h in zip(prob_pred, bin_counts / total):
+    for x, h in zip(bin_centers, bin_heights):
         bar = patches.FancyBboxPatch(
             (x - bin_width / 2, 0),
             bin_width,
@@ -516,7 +544,7 @@ def _plot_reliability_diagram(
     plt.xlabel("FORECAST PROBABILITY", fontsize=8)
     plt.ylabel("OBSERVED RELATIVE FREQUENCY", fontsize=8)
     plt.title(
-        f"RELIABILITY DIAGRAM: {title1}\n"
+        f"RELIAB. DIAGR.: {title1}\n"
         f"{title2}\n"
         f"ISSUED: {issued_label}  VALID FOR {valid_label}",
         fontsize=9,
@@ -530,6 +558,61 @@ def _plot_reliability_diagram(
 
     logger.info("RELIABILITY salvo: %s", output_file)
     return True
+
+
+def _reliability_curve_r(
+    obs: np.ndarray,
+    prob: np.ndarray,
+    nbins: int = 10,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Calcula ``g1 / h1`` nos centros fixos usados pelo script R.
+
+    ``prob`` deve chegar arredondada para uma casa decimal, como ocorre em
+    ``reliability_diagram_prec.r`` e ``reliability_diagram_t2mt.r``.
+    """
+    bin_edges = np.linspace(0, 1, nbins + 1)
+    bin_centers = bin_edges[:-1] + (1 / nbins) / 2
+    bin_ids = np.searchsorted(bin_edges[1:-1], prob, side="left")
+    bin_counts = np.bincount(bin_ids, minlength=nbins)[:nbins]
+    event_counts = np.bincount(
+        bin_ids[obs == 1],
+        minlength=nbins,
+    )[:nbins]
+    observed_frequency = np.divide(
+        event_counts,
+        bin_counts,
+        out=np.full(nbins, np.nan, dtype=float),
+        where=bin_counts > 0,
+    )
+    return bin_centers, observed_frequency
+
+
+def _attribute_histogram(
+    prob: np.ndarray,
+    nbins: int = 10,
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Replica os bins e a normalizacao de ``hist`` em attributediagr.r."""
+
+    bin_edges = np.linspace(0, 1, nbins + 1)
+    bin_centers = bin_edges[:-1] + (1 / nbins) / 2
+
+    # O hist() do R usa intervalos fechados a direita por padrao:
+    # [0, 0.1], (0.1, 0.2], ..., (0.9, 1.0].
+    bin_ids = np.searchsorted(
+        bin_edges[1:-1],
+        prob,
+        side="left",
+    )
+    bin_counts = np.bincount(
+        bin_ids,
+        minlength=nbins,
+    )[:nbins]
+
+    total = bin_counts.sum()
+    if total == 0:
+        return bin_centers, None
+
+    return bin_centers, bin_counts / total
 
 
 def _period_label(

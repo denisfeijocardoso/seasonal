@@ -2,7 +2,7 @@ import argparse
 from dataclasses import dataclass
 import logging
 from src.config.config_logging import setup_logging
-from src.config.config_models import get_list_models
+from src.config.config_models import get_list_models, get_registered_models
 from src.io.verification_writer import write_verification_netcdf
 from src.run.common import select_calibrations, select_variables, validate_month
 from src.verification.cross_validation import (
@@ -96,6 +96,8 @@ def run_verification(config: VerificationRunConfig) -> None:
         get_models_available(config.base),
         config.exclude_models,
     )
+    if config.model in config.exclude_models:
+        raise ValueError(f"Modelo solicitado foi excluido: {config.model}")
     models_to_run = select_models_to_run(
         config.model,
         models_available,
@@ -200,7 +202,7 @@ def select_models_to_run(
         models_to_run = list(models_available)
     elif model_arg == "multimodel":
         models_to_run = ["multimodel"]
-    elif model_arg in models_available:
+    elif model_arg in get_registered_models():
         models_to_run = [model_arg]
     else:
         raise ValueError(

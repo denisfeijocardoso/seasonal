@@ -4,20 +4,18 @@ import logging
 import math
 import os
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 
 import numpy as np
 
-from src.config.paths import PATH_FIG, PATH_POSPROC
+from ..config.paths import PATH_FIG, PATH_POSPROC
 
 logger = logging.getLogger(__name__)
 
-TOOLS_FORECAST = Path("/scripts/clima/produtos/site_forecast/tools")
-TOOLS_VERIFICATION = Path("/scripts/subsaz/tools")
 BRAZIL_UF_SHAPE = Path(__file__).parent / "shapes" / "BR_UF_2022.shp"
 HORIZONTAL_COLORBAR_REGIONS = {"gl", "ne", "pa", "se", "tr"}
 
@@ -56,7 +54,7 @@ REGIONS: tuple[Region, ...] = (
     Region("ne", 20, 80, 0, 360, 45, 15),
     Region("se", -80, -20, 0, 360, 45, 15),
     Region("tr", -20, 20, 0, 360, 45, 15),
-    Region("gl", -70, 70, 0, 360, 30, 30),
+    Region("gl", -70, 70, 0, 360, 60, 30),
     Region("am", -22, 6, -82, -47, 5, 5),
     Region("as", -60, 15, -90, -30, 10, 10),
 )
@@ -161,55 +159,13 @@ def output_dir(
     return path
 
 
-def build_model_labels(model: str) -> tuple[str, str]:
-    from src.config.config_models import build_model_dir_name, build_model_title
+def build_model_labels(base: str, model: str) -> tuple[str, str]:
+    from src.config.config_models import (
+        build_display_model_title,
+        build_model_dir_name,
+    )
 
-    return build_model_dir_name(model), build_model_title(model)
-
-
-def parse_grads_rgb(
-    tool_dir: Path,
-    file_names: Iterable[str] | None = None,
-) -> dict[int, tuple[float, float, float]]:
-    rgb: dict[int, tuple[float, float, float]] = {
-        0: (1.0, 1.0, 1.0),
-        1: (0.0, 0.0, 0.0),
-        2: (1.0, 0.0, 0.0),
-        3: (0.0, 0.86, 0.0),
-        4: (0.0, 0.0, 1.0),
-        5: (0.0, 1.0, 1.0),
-        6: (1.0, 0.0, 1.0),
-        7: (1.0, 1.0, 0.0),
-        8: (1.0, 0.65, 0.0),
-        9: (0.63, 0.13, 0.94),
-        10: (0.6, 0.8, 0.2),
-        11: (0.0, 0.0, 0.8),
-        12: (0.8, 0.6, 0.0),
-        13: (0.0, 0.8, 0.8),
-        14: (0.55, 0.0, 0.55),
-        15: (0.8, 0.8, 0.8),
-    }
-
-    names = tuple(file_names) if file_names is not None else ("ccrgb.gs",)
-    for name in names:
-        path = tool_dir / name
-        if not path.exists():
-            continue
-
-        for line in path.read_text(errors="ignore").splitlines():
-            if line.lstrip().startswith("*"):
-                continue
-            match = re.search(
-                r"set\s+rgb\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)",
-                line,
-                re.IGNORECASE,
-            )
-            if not match:
-                continue
-            color_id, red, green, blue = (int(value) for value in match.groups())
-            rgb[color_id] = (red / 255.0, green / 255.0, blue / 255.0)
-
-    return rgb
+    return build_model_dir_name(model), build_display_model_title(base, model)
 
 
 def colors_from_ids(
@@ -231,7 +187,32 @@ def history_title(ds: xr.Dataset, forecast: bool) -> str:
         valid = ""
 
     if forecast:
-        return f"FORECAST ISSUED {issued} FOR {valid}".strip()
+        if issued and valid:
+            months = (
+                "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+            )
+            seasons = (
+                "JFM", "FMA", "MAM", "AMJ", "MJJ", "JJA",
+                "JAS", "ASO", "SON", "OND", "NDJ", "DJF",
+            )
+            issued_month, issued_year = parts[1:3]
+            period = parts[4].upper()
+            period_names = months if period in months else seasons
+            if (
+                issued_month.upper() in months
+                and issued_year.isdigit()
+                and period in period_names
+            ):
+                start_month = period_names.index(period) + 1
+                year = int(issued_year) + (start_month < months.index(issued_month.upper()) + 1)
+                if period in seasons and start_month + 2 > 12:
+                    valid = f"{period} {year % 100:02d}/{(year + 1) % 100:02d}"
+                else:
+                    valid = f"{period} {year}"
+        return f"ISSUED IN {issued}  VALID FOR {valid}".strip()
+    issued = re.sub(r"\b\d{4}\b", "", issued).strip()
+    valid = re.sub(r"\b\d{4}\b", "", valid).strip()
     return f"ISSUED: {issued} VALID FOR {valid}".strip()
 
 
@@ -427,7 +408,13 @@ def render_map(
     x_ticks = _longitude_ticks(region, x_min, x_max)
     y_ticks = _ticks(region.lat_min, region.lat_max, region.y_tick)
     if projection and transform:
-        ax.set_xticks(x_ticks, crs=transform)
+        if _covers_full_longitude(region):
+            central_longitude = _central_longitude(region)
+            ax.set_xticks(
+                [tick - central_longitude for tick in x_ticks],
+            )
+        else:
+            ax.set_xticks(x_ticks, crs=transform)
         ax.set_yticks(y_ticks, crs=transform)
     else:
         ax.set_xticks(x_ticks)
@@ -539,8 +526,21 @@ def _longitude_ticks(region: Region, x_min: float, x_max: float) -> list[float]:
 
 
 def _longitude_formatter(region: Region):
+    central_longitude = _central_longitude(region)
+
     def formatter(value: float, position: int | None = None) -> str:
-        return _format_full_longitude(value, position) if _covers_full_longitude(region) else _format_longitude(value, position)
+        geographic_longitude = value + central_longitude
+
+        if _covers_full_longitude(region):
+            return _format_full_longitude(
+                geographic_longitude,
+                position,
+            )
+
+        return _format_longitude(
+            geographic_longitude,
+            position,
+        )
 
     return formatter
 
@@ -617,7 +617,7 @@ def _format_full_longitude(value: float, _position: int | None = None) -> str:
     if math.isclose(lon, 180.0, abs_tol=1e-6):
         return f"180\N{DEGREE SIGN}"
     if math.isclose(lon, 360.0, abs_tol=1e-6):
-        return f"180\N{DEGREE SIGN}"
+        return f"0\N{DEGREE SIGN}"
     if lon < 180.0:
         return f"{_format_degree_value(lon)}\N{DEGREE SIGN}E"
     return f"{_format_degree_value(360.0 - lon)}\N{DEGREE SIGN}W"

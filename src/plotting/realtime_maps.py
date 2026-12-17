@@ -4,8 +4,8 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.plotting.palettes import forecast_palette
-from src.plotting.seasonal_map_common import (
+from .palettes import forecast_palette
+from .seasonal_map_common import (
     BASE_PREFIX,
     MULTIMODEL_BASE_PREFIX,
     REGIONS,
@@ -68,7 +68,7 @@ def run_python_maps_realtime(
     *,
     skip_existing: bool = True,
 ) -> list[Path]:
-    model_dir, model_title = build_model_labels(model)
+    model_dir, model_title = build_model_labels(base, model)
     palette = forecast_palette()
     generated: list[Path] = []
 
@@ -346,15 +346,17 @@ def _forecast_title_line_1(
     model_title: str,
     calibration: str,
 ) -> str:
-    base_label = "NMME" if base == "nmme" else "C3S"
-    base_part = "" if model_dir == "bam12" else f" ({base_label})"
     if model_dir == "multimodel":
-        model_title = model_title.upper()
+        multimodel_titles = {
+            "nmme": "GROUP A: MULTIMODEL",
+            "copernicus": "GROUP B: MULTIMODEL",
+        }
+        model_title = multimodel_titles.get(base, model_title)
 
     if calibration == "nocalib":
-        return f"{model_title}{base_part}"
-    if calibration == "regr":
-        return f"{model_title}{base_part} CALIBRATED (REGR.)"
-    if calibration == "cox":
-        return f"{model_title}{base_part} CALIBRATED (COX)"
-    return f"{model_title}{base_part} CALIBRATED ({calibration.upper()})"
+        return f"{model_title} FORECAST"
+    method = "REGR." if calibration == "regr" else calibration.upper()
+    if model_dir == "multimodel" and base in {"nmme", "copernicus"}:
+        group, name = model_title.split(": ", 1)
+        return f"{group}: CALIBRATED {name} FORECAST ({method})"
+    return f"CALIBRATED {model_title} FORECAST ({method})"

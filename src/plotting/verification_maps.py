@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from src.plotting.palettes import verification_palette
-from src.plotting.seasonal_map_common import (
+from .palettes import verification_palette
+from .seasonal_map_common import (
     BASE_PREFIX,
     CLIMATOLOGY_LABELS,
     MULTIMODEL_BASE_PREFIX,
@@ -66,7 +66,7 @@ def run_python_maps_verification(
     *,
     skip_existing: bool = False,
 ) -> list[Path]:
-    model_dir, model_title = build_model_labels(model)
+    model_dir, model_title = build_model_labels(base, model)
     generated: list[Path] = []
     month_name = datetime(2000, month_hcst, 1).strftime("%b").upper()
 
@@ -264,21 +264,19 @@ def _verification_title_line_1(
     metric_title: str,
     var: str,
 ) -> str:
-    base_label = "NMME" if base == "nmme" else "C3S"
-    base_part = "" if model_dir == "bam12" else f" ({base_label})"
+    if model == "multimodel":
+        group = {"nmme": "A", "copernicus": "B"}[base]
+        model_title = f"MULTIMODEL (GROUP {group})"
     ref = "GPCP" if var == "prec" else "ERA5"
 
-    if model == "multimodel":
-        model_title = f"{base.upper()} Multimodel"
-        base_part = ""
-
     if calibration == "nocalib":
-        return f"{metric_title}: {model_title}{base_part}  REF: {ref}"
-    if calibration == "regr":
-        return f"{metric_title}: {model_title}{base_part} CALIBRATED (REGR.) REF: {ref}"
-    if calibration == "cox":
-        return f"{metric_title}: {model_title}{base_part} CALIBRATED (COX) REF: {ref}"
-    return f"{metric_title}: {model_title}{base_part} CALIBRATED ({calibration.upper()}) REF: {ref}"
+        return f"{metric_title}: {model_title}  REF: {ref}"
+    method = "REGR." if calibration == "regr" else calibration.upper()
+    if model == "multimodel":
+        model_title = f"MULTIMODEL (GROUP {group}, {method})"
+    else:
+        model_title = f"{model_title} ({method})"
+    return f"{metric_title}: CALIBRATED {model_title} REF: {ref}"
 
 
 def _verification_title_line_2(

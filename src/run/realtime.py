@@ -313,6 +313,11 @@ def run_realtime(config: RealtimeRunConfig) -> None:
 
     map_tasks: list[MapTask] = []
 
+    if not config.skip_products and not config.skip_download:
+        from src.run.prepare_local_forecasts import prepare_local_forecasts
+        local_models = configured_models if config.model in ('all', 'multimodel') or config.include_multimodel else [config.model]
+        prepare_local_forecasts(config.year, config.month, variables, local_models)
+
     for var in variables:
         if config.skip_products:
             logger.info(

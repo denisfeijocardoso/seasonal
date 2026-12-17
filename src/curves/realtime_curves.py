@@ -12,7 +12,10 @@ from scipy.stats import norm
 from tqdm import tqdm
 from multiprocessing import Pool
 
-from src.config.config_models import get_multimodel_version
+from src.config.config_models import (
+    build_curve_model_title,
+    get_multimodel_version,
+)
 from src.config.loader import get_periods_aggregation
 from src.config.paths import PATH_FIG, PATH_POSPROC
 
@@ -40,6 +43,37 @@ def _format_temperature_xaxis():
 
 def _forecast_date(year_fcst: int, month_fcst: int) -> str:
     return f"{year_fcst}{month_fcst:02d}0100"
+
+
+def _curve_title_line_1(
+    base: str,
+    model: str,
+    variable_title: str,
+    calibration_title: str,
+    model_title: str,
+) -> str:
+    if model == "multimodel":
+        group_titles = {
+            "nmme": "Group A:",
+            "copernicus": "Group B:",
+        }
+        calibration_word, _, method = calibration_title.partition(" ")
+        group_title = group_titles.get(base, "")
+        name = "Multimodel" if base in group_titles else model_title
+        return (
+            f"{group_title} {calibration_word} {name} "
+            f"{variable_title} Forecast {method}"
+        ).strip()
+
+    curve_model_titles = {
+        "cfs": "CFSv2",
+    }
+    model_title = curve_model_titles.get(model, model_title)
+    calibration_word, _, method = calibration_title.partition(" ")
+    return (
+        f"{model_title} {calibration_word} "
+        f"{variable_title} Forecast {method}"
+    )
 
 
 def _input_dir(base: str, calibration: str, year_fcst: int, month_fcst: int) -> Path:
@@ -181,7 +215,14 @@ class Curves:
             elif period.startswith("seas"):
                 # Três meses
                 season_str = ''.join(calendar.month_abbr[m][0].upper() for m, _ in months)
-                result[period] = f"{season_str} {months[0][1]}"
+                start_year = months[0][1]
+                end_year = months[-1][1]
+                year_label = (
+                    f"{start_year % 100:02d}/{end_year % 100:02d}"
+                    if start_year != end_year
+                    else str(start_year)
+                )
+                result[period] = f"{season_str} {year_label}"
 
         return result
 
@@ -211,16 +252,25 @@ class Curves:
         varis = {"prec":"Precip.",
                 "t2mt": "2m Temp." }
 
-        bases = {"nmme":"NMME + CPTEC",
-                "copernicus": "C3S + CPTEC"}
+        model_title = build_curve_model_title(base, model)
 
         if calib == "regr":
-            title = (f"{varis[var]} Forecast {bases[base]} Multi-Model Calibrated (Regr.)"
-            f"\nfor {periodfcst} issued: {monthstr} {year} - Lat:{lat_str} Lon:{lon_str}")
+            calibration_title = "Calibrated (Regr.)"
 
         elif calib == "cox":
-            title = (f"{varis[var]} Forecast {bases[base]} Multi-Model Calibrated (Cox)"
-            f"\nfor {periodfcst} issued: {monthstr} {year} - Lat:{lat_str} Lon:{lon_str}")
+            calibration_title = "Calibrated (Cox)"
+
+        title_line_1 = _curve_title_line_1(
+            base,
+            model,
+            varis[var],
+            calibration_title,
+            model_title,
+        )
+        title = title_line_1 + (
+            f"\nfor {periodfcst} issued in {monthstr} {year} "
+            f"(Lat:{lat_str}, Lon:{lon_str})"
+        )
         
         return title
 
@@ -906,7 +956,7 @@ class Curves:
                     label="Forecast EDF", zorder = 3) 
                     
             #Título do Gráfico
-            title = Curves.define_title(fcst_date, base, model, "t2mt", calib, lead, ilat, ilon)
+            title = Curves.define_title(fcst_date, base, model, var, calib, lead, ilat, ilon)
             plt.title(title, fontsize=10.2, fontweight='bold')
             plt.xlabel("Precipitation (mm)",fontsize=9.5, fontweight='bold')
 

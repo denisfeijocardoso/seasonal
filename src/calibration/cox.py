@@ -270,39 +270,19 @@ def _compute_cox_gridpoint(
     compute_prec_products: bool = False
 ) -> dict[str, Any]:
 
-    present = np.ones_like(obs_pt)
+    from .cox_fitter import fit_survival
+    coef, varx_clim, proby_clim = fit_survival(obs_pt, anomhcst)
+    return _products_from_survival(
+        coef, varx_clim, proby_clim, len(obs_pt), fcst_pt,
+        obs_median_pt, obs_tercinf_pt, obs_tercsup_pt, compute_prec_products,
+    )
 
-    df = pd.DataFrame({"obs": obs_pt, "anomhcst": anomhcst, "present": present})
-    
-    MAX_EVENTS = len(obs_pt)
 
-    try:
-
-        cox_model = CoxPHFitter()
-
-        cox_model.fit(
-            df, 
-            duration_col="obs", 
-            event_col="present"
-        )
-
-        coef = cox_model.params_["anomhcst"]
-        basePEX = cox_model.baseline_survival_
-        varx_clim = basePEX.index.values
-        proby_clim = basePEX.values.flatten()    
-
-    except Exception:
-
-        coef = 0.0
-
-        basePEX = pd.Series(
-            np.linspace(1, 0, len(df)), 
-            index=np.sort(df["obs"])
-        )
-
-        varx_clim = basePEX.index.values
-        proby_clim = basePEX.values.flatten()
-    
+def _products_from_survival(
+    coef, varx_clim, proby_clim, MAX_EVENTS, fcst_pt,
+    obs_median_pt, obs_tercinf_pt, obs_tercsup_pt, compute_prec_products=False,
+):
+    """Original seasonal products; shared without changing interpolation formulas."""
     exp_term = np.exp(coef * fcst_pt)
     proby_fcstcox = proby_clim ** exp_term
 
@@ -668,8 +648,12 @@ def compute_calibration_period(
     realtime_forecast: xr.DataArray,
     compute_prec_products: bool = False,
     executor: ProcessPoolExecutor | None = None,
+    *,
+    backend: str | None = None,
+    block_size: int | None = None,
 ) -> dict[str, xr.DataArray]:
-    ''' Calibração das previsões em tempo-real através do método de regressão linear'''
+    """Compute seasonal Cox using the selected spatial execution engine."""
+    backend, block_size = resolve_cox_backend(backend, block_size)
 
     inputs = build_inputs(
         obs_stats,
@@ -686,7 +670,12 @@ def compute_calibration_period(
         compute_prec_products
     )                        
 
-    if executor is None:
+    if backend == "vectorized":
+        from .cox_vectorized import compute_vectorized_outputs
+        outputs, _ = compute_vectorized_outputs(
+            inputs, compute_prec_products, executor=executor, block_size=block_size,
+        )
+    elif executor is None:
         max_workers = max(1, (os.cpu_count() or 1) // 2)
 
         with ProcessPoolExecutor(max_workers=max_workers) as local_executor:
@@ -761,12 +750,25 @@ def fill_outputs_from_executor(
 # API PÚBLICA
 # ============================================================
 
+def resolve_cox_backend(backend=None, block_size=None):
+    backend = os.environ.get("SEASONAL_COX_BACKEND", "legacy") if backend is None else backend
+    block_size = int(os.environ.get("SEASONAL_COX_BLOCK_SIZE", "256")) if block_size is None else block_size
+    if backend not in {"legacy", "vectorized"}:
+        raise ValueError(f"Motor Cox invalido: {backend}")
+    if not isinstance(block_size, int) or isinstance(block_size, bool) or block_size < 1:
+        raise ValueError("Tamanho do bloco Cox deve ser inteiro positivo")
+    return backend, block_size
+
+
 def get_cox_calibration_results(
         obs_statistics: dict[str, dict[str, xr.DataArray]],
         hcst_statistics: dict[str, dict[str, xr.DataArray]],
         realtime_forecast: dict[str, xr.DataArray],
         compute_prec_products: bool = False,
         executor: ProcessPoolExecutor | None = None,
+        *,
+        backend: str | None = None,
+        block_size: int | None = None,
 ) -> dict[str, dict[str, xr.DataArray]]:
     
     periods = get_periods_aggregation()
@@ -781,6 +783,7 @@ def get_cox_calibration_results(
             realtime_forecast[period],
             compute_prec_products,
             executor,
+            backend=backend, block_size=block_size,
         )
 
     return results

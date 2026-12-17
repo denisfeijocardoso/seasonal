@@ -24,9 +24,5 @@ PATH_FIG = Path(
     )
 
 PATH_LOG = Path(
-    "/scripts/clima/denis/seasonal/src/logs"
-)
-
-PATH_GRADS = Path(
-    "/scripts/clima/denis/seasonal/src/plotting"
+    "/dados/mmclima/multimodelo/seasonal/logs"
 )

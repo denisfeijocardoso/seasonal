@@ -81,6 +81,7 @@ def build_cross_validation_context(
         base,
         var,
         month_hcst,
+        echam_labels=model == "echam",
     )
 
     hindcast = Hindcast(
@@ -88,6 +89,7 @@ def build_cross_validation_context(
         var,
         month_hcst,
         models_available,
+        align_echam=model == "multimodel",
     )
 
     obs_all_years = obs.calculate_periods_all_years()
@@ -130,7 +132,11 @@ def run_cross_validation_for_calibration(
 ) -> dict[str, dict[str, dict[str, xr.DataArray]]]:
 
     if type_calibration == "cox":
-        max_workers = max(1, (os.cpu_count() or 1) // 2)
+        default_workers = max(1, (os.cpu_count() or 1) // 2)
+        max_workers = max(
+            1,
+            int(os.environ.get("SEASONAL_COX_WORKERS", default_workers)),
+        )
 
         with ProcessPoolExecutor(max_workers=max_workers) as executor:
             return run_cross_validation_for_calibration_loop(
@@ -192,6 +198,7 @@ def run_cross_validation_for_calibration_loop(
                 compute_prec_products=(context.var == "prec"),
                 executor=cox_executor,
             )
+            results = select_cox_verification_products(results)
 
         elif type_calibration == "nocalib":
             if not context.nocalib_members:
@@ -237,6 +244,37 @@ def run_cross_validation_for_calibration_loop(
             context.periods,
         ),
     }
+
+
+def select_cox_verification_products(
+    results: dict[str, dict[str, xr.DataArray]],
+) -> dict[str, dict[str, xr.DataArray]]:
+    """Descarta produtos Cox que nao participam da verificacao.
+
+    As curvas de sobrevivencia sao necessarias durante a calibracao, mas nao
+    devem permanecer acumuladas nos 30 folds da validacao cruzada.
+    """
+
+    required = (
+        "total",
+        "anomaly",
+        "above_median",
+        "below_tinf",
+        "above_tsup",
+    )
+    selected = {}
+    for period, products in results.items():
+        missing = set(required) - set(products)
+        if missing:
+            raise ValueError(
+                f"Produtos Cox ausentes em {period}: "
+                + ", ".join(sorted(missing))
+            )
+        selected[period] = {
+            product: products[product]
+            for product in required
+        }
+    return selected
 
 
 def compute_obs_statistics(
@@ -386,7 +424,7 @@ def load_nocalib_members(
 ) -> dict[str, dict[str, xr.DataArray]]:
 
     models = (
-        hindcast.models_available
+        hindcast.multimodel_members
         if model == "multimodel"
         else [model]
     )
@@ -436,6 +474,7 @@ def compute_nocalib_multimodel_year(
             hcst_statistics,
         )
         for members in members_by_model.values()
+        if target_year in next(iter(members.values())).year.values
     ]
 
     results = {}

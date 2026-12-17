@@ -119,13 +119,13 @@ def build_periods_model(
 
         else:
 
-            if model != "echam" and var == "prec":   
+            if var == "prec":   
                 periods_model[period] = aggregate_season(
                     period,
                     periods_model
                 )        
                 
-            elif model == "echam" or var == "t2mt":
+            elif var == "t2mt":
                 periods_model[period] = aggregate_season(
                     period,
                     periods_model,

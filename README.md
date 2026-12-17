@@ -15,13 +15,17 @@ source /scripts/subsaz/miniconda3/etc/profile.d/conda.sh
 conda activate /scripts/subsaz/miniconda3/envs/subc
 ```
 
-Dependencias principais estao em:
+Dependencias principais:
 
 ```bash
-requirements.txt
+pip install numpy pandas requests beautifulsoup4 tqdm xarray cftime cdsapi netCDF4 python-dateutil scipy joblib lifelines scikit-learn matplotlib cartopy lxml
 ```
 
+No ambiente operacional, a lista de dependencias tambem esta em `requirements.txt`.
+
 ## Estrutura
+
+O repositorio GitHub contem `src/` e este README. Os scripts auxiliares, testes, visualizadores e arquivos de dados ficam no ambiente local.
 
 ```text
 src/
@@ -37,6 +41,12 @@ src/
   processing/    Agregacoes mensais/sazonais e montagem de produtos
   run/           Entrypoints executaveis
   verification/  Rotinas de verificacao
+```
+
+Diretorios auxiliares do ambiente local:
+
+```text
+scripts/legacy/grads/  Scripts GrADS e executor histórico, fora do fluxo operacional
 
 streamlit/
   app.py         Visualizador local das figuras geradas
@@ -126,6 +136,8 @@ Rodar somente verificacao operacional:
 ```bash
 python -m src.run.operational --base nmme --year 2026 --month 6 --skip-realtime --run-verification
 ```
+
+Para a base `copernicus`, o pipeline operacional confere os hindcasts brutos e interpolados dos modelos configurados antes de gerar os produtos. O modulo `src/run/copernicus_hindcast_readiness.py` baixa os arquivos ausentes, completa as interpolacoes e interrompe a rodada quando persistem pendencias ou arquivos invalidos. As opcoes `--skip-hindcast-download` e `--skip-hindcast-interpolation` permitem desativar essas etapas.
 
 Principais opcoes de controle do `operational`:
 
@@ -224,7 +236,9 @@ Para rodar apenas o calculo/escrita das metricas, sem download, interpolacao e m
 python -m src.run.verification --base nmme --year 2026 --month 6
 ```
 
-## Visualizador Streamlit
+## Visualizador Streamlit (ambiente local)
+
+Com os scripts locais e a dependencia `streamlit` instalados, e possivel visualizar as figuras.
 
 Para visualizar mapas de forecast:
 
@@ -311,7 +325,65 @@ seas00, seas01, seas02
 Logs de execucao sao gerados em:
 
 ```text
-src/logs/
+/dados/mmclima/multimodelo/seasonal/logs/
 ```
 
 Essa pasta e ignorada pelo Git.
+
+### Participantes do multimodelo
+
+Em `src/config/models.yaml`, a propriedade `models.<modelo>.include_in_multimodel`
+controla a participação na média (padrão: `true`). SPEAR e ECHAM estão definidos
+como `false`; isso não impede seus produtos individuais, inclusive com `--model all`
+quando fazem parte da seleção da execução.
+
+No tempo-real, o filtro é aplicado aos modelos disponíveis para a variável e o mês.
+Na verificação, é aplicado à lista da base após as exclusões da execução.
+Um modelo cadastrado pode ser solicitado individualmente na verificação sem ser
+adicionado aos integrantes do multimodelo. As médias de previsão, hindcast e as
+probabilidades da verificação usam esse filtro, assim como os geradores auxiliares
+de anomalias. As curvas de tempo-real consomem os produtos multimodelo resultantes.
+
+Alterar o YAML não recalcula arquivos existentes nem atualiza processos já iniciados.
+Produtos antigos precisam ser regenerados para incorporar a nova composição.
+
+### Conversao dos hindcasts ECHAM4.6 (script local)
+
+`scripts/change_echam_data.py` separa as fontes de 1991–2020 em arquivos
+anuais, com 20 membros e seis meses, nas grades original e GPCP (2,5°).
+A precipitacao e a opcao padrao (`--variable prec`). Para temperatura:
+
+```bash
+python scripts/change_echam_data.py --variable t2mt
+python scripts/change_echam_data.py --variable t2mt --validate-only
+python scripts/change_echam_data.py --variable t2mt --install
+```
+
+A fonte de temperatura fica em `echam46/9120/monthly/t2m`. A conversao usa
+`echam46/.replacement_9120_t2mt` como staging e gera nomes como
+`1991/t2mt_monthly_echam46_hcst_19910101.nc` e
+`1991/t2mt_monthly_echam46_hcst_interp_19910101.nc`. A variavel interna continua
+`t2m`, com valores preservados em Kelvin e dimensoes `ens`, `time`, `lat`, `lon`.
+`time` representa os seis leads (0–5); `valid_month` preserva os meses da fonte.
+Como na precipitacao, dezembro usa o ano anterior da fonte (1990–2019) para
+os diretorios 1991–2020. A instalacao movimenta somente a variavel selecionada,
+preserva os arquivos das demais variaveis e salva eventuais arquivos substituidos
+em um backup ao lado do diretorio `echam46`.
+
+## Logs
+
+O logging é independente e fica em `src/config/simple_logging.py`.
+
+Os logs novos ficam em `/dados/mmclima/multimodelo/seasonal/logs/realtime.log`.
+Cada arquivo tem rotação a 20 MB e cinco cópias antigas, limitando essa família
+a aproximadamente 120 MB. O monitoramento, quando solicitado, é gravado no mesmo arquivo. Uma pequena trava vazia protege a
+rotação contra escritas simultâneas de workers.
+
+O primeiro exemplo de um WARNING é mantido; repetições são contadas e
+resumidas a cada mil ocorrências e no encerramento normal. Erros e tracebacks
+não são suprimidos. Os lançadores gravam uma única vez e preservam a saída
+ao vivo. Não há prazo por idade nem retenção diferenciada para falhas.
+
+Relatórios científicos e resultados de validação continuam separados em
+`posproc`, fora da rotação. Logs históricos e arquivos já abertos por
+execuções anteriores são preservados; essas execuções não são reiniciadas.

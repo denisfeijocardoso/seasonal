@@ -27,7 +27,7 @@ models:
 
   ncep:
     version: 2
-    title: NCEP
+    title: NCEP_CFSv
     directory: ncep
 
   jma:
@@ -37,16 +37,18 @@ models:
 
   eccc4:
     version: 4
-    title: ECCC
+    title: CanESM
+    title_version: 5
     directory: eccc
 
   eccc5:
     version: 5
-    title: ECCC
+    title: GEM_NEMO5.2
+    title_version: ""
     directory: eccc
 
   bom:
-    version: 2
+    version: 2                                                      
     title: BOM
     directory: bom
 
@@ -57,7 +59,7 @@ models:
 
   cfs:
     version: 2
-    title: NCEP_CFS
+    title: NCEP_CFSv
     directory: cfs
 
   gemnemo:
@@ -73,7 +75,7 @@ models:
       center: COLA-RSMAS
       directory: CCSM4
 
-  cesm:
+  cesm:                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     
     version: 1
     title: NCAR_CESM
     directory: cesm
@@ -98,6 +100,7 @@ models:
       directory: GEOSS2S
 
   spear:
+    include_in_multimodel: false
     version: 1
     title: GFDL_SPEAR
     directory: spear
@@ -116,6 +119,7 @@ models:
       lon: lon
 
   echam:
+    include_in_multimodel: true
     version: 4.6
     title: ECHAM4.6
     directory: echam46
@@ -150,6 +154,7 @@ bases:
       - eccc5
       - bom
       - bam
+      - echam
 
   nmme:
 
@@ -172,3 +177,4 @@ bases:
       - geos
       - spear
       - bam
+      - echam

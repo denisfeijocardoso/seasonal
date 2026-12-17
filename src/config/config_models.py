@@ -15,6 +15,16 @@ diferent_name = {
     "bam", 
     "echam"
 }
+
+MULTIMODEL_TITLES = {
+    "nmme": "MULTIMODEL A",
+    "copernicus": "MULTIMODEL B",
+}
+
+MULTIMODEL_CURVE_TITLES = {
+    "nmme": "Multimodel A",
+    "copernicus": "Multimodel B",
+}
     
 def get_model_version(model: str) -> str:
 
@@ -56,6 +66,10 @@ def build_model_title(model: str) -> str:
         title = MODELS_CONFIG["models"][model]["title"]
         version = get_model_version(model)
 
+        # A versao exibida pode diferir da versao do sistema de dados.
+        if "title_version" in MODELS_CONFIG["models"][model]:
+            return f'{title}{MODELS_CONFIG["models"][model]["title_version"]}'
+
         if model not in diferent_name:
             return f"{title}{version}"
         
@@ -64,6 +78,30 @@ def build_model_title(model: str) -> str:
     
     except KeyError:
         raise ValueError(f"Modelo inválido {model}")      
+
+
+def build_display_model_title(base: str, model: str) -> str:
+    """Constroi o nome do modelo exibido nos titulos dos produtos."""
+
+    if model == "multimodel":
+        try:
+            return MULTIMODEL_TITLES[base]
+        except KeyError as exc:
+            raise ValueError(f"Base inválida: {base}") from exc
+
+    return build_model_title(model)
+
+
+def build_curve_model_title(base: str, model: str) -> str:
+    """Constroi o nome do modelo exibido nos titulos das curvas."""
+
+    if model == "multimodel":
+        try:
+            return MULTIMODEL_CURVE_TITLES[base]
+        except KeyError as exc:
+            raise ValueError(f"Base inválida: {base}") from exc
+
+    return build_model_title(model)
 
 
 def build_model_dir_name(model: str) -> str:
@@ -103,6 +141,19 @@ def is_all_nan(file_path):
         return True
         
 
+def forecast_file_path(base, model, var, year, month, *, interpolated=False):
+    """BAM/ECHAM usam entrada compartilhada, com fallback para caminhos antigos."""
+    name = build_model_dir_name(model)
+    suffix = "fcst_interp" if interpolated else "fcst"
+    filename = f"{var}_monthly_{name}_{suffix}_{year}{month:02d}01.nc"
+    if model in ('bam', 'echam'):
+        shared = PATH_FCST / name / str(year) / filename
+        if shared.exists():
+            return shared
+    path = PATH_FCST / base / name / str(year) / filename
+    return path
+
+
 def check_models(
         base: str, 
         var: str, 
@@ -121,13 +172,7 @@ def check_models(
 
         name_model_dir = build_model_dir_name(mdl)
 
-        file_path = (
-            PATH_FCST / 
-            base / 
-            name_model_dir / 
-            str(year_fcst) / 
-            f"{var}_monthly_{name_model_dir}_fcst_{year_fcst}{month}01.nc"
-        )
+        file_path = forecast_file_path(base, mdl, var, year_fcst, month_fcst)
 
         if file_path.exists() and file_path.stat().st_size > 2000:
 
@@ -135,3 +180,16 @@ def check_models(
                 models_available.append(mdl)
 
     return models_available 
+
+
+def get_registered_models() -> list[str]:
+    """Modelos que podem ser solicitados individualmente."""
+    return list(MODELS_CONFIG["models"])
+
+
+def select_multimodel_members(models: list[str]) -> list[str]:
+    """Filtra participantes sem alterar a disponibilidade ou seleção individual."""
+    return [
+        model for model in models
+        if MODELS_CONFIG["models"][model].get("include_in_multimodel", True)
+    ]

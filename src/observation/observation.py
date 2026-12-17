@@ -13,11 +13,14 @@ class Observation:
         self, 
         base: str, 
         var: str, 
-        month_obs: int
+        month_obs: int,
+        *,
+        echam_labels: bool = False,
     ):
         self.base = base
         self.var = var
         self.month_obs = month_obs
+        self.echam_labels = echam_labels
 
         self.periods = get_periods_aggregation()
 
@@ -41,7 +44,8 @@ class Observation:
         for year in years_climatology:
 
             start_date = pd.Timestamp(
-                year=year, 
+                # Em dezembro, o rótulo do hindcast ECHAM indica o ano de JFM.
+                year=year - 1 if self.echam_labels and self.month_obs == 12 else year,
                 month=self.month_obs, 
                 day=1
             )
@@ -266,33 +270,3 @@ class Observation:
             }
 
         return stats
-
-# def get_periods_aggregation_obs(
-#         self, 
-#         data: xr.DataArray
-# ) -> dict[str, xr.DataArray]:
-#     '''Gera os agregados (acumulados/médias) para os trimestres e meses.
-#     Importante: os períodos mensais devem vir antes dos sazonais no arquivo de configuração'''
-
-#     periods_obs = {} 
-
-#     for period, (start, end) in self.periods.items():
-
-#         is_mensal = period.startswith("mnth") 
-
-#         if is_mensal:
-
-#             sel = select_month(start, end, data)    
-#             periods_obs[period] = sel.squeeze()
-
-#         else: 
-
-#             mean = self.var == "t2mt"
-
-#             periods_obs[period] = aggregate_season(
-#                 period,
-#                 periods_obs,
-#                 mean = mean
-#             )        
-
-#     return periods_obs

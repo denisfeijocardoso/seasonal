@@ -1,5 +1,5 @@
 import xarray as xr
-from src.config.config_models import build_model_dir_name, get_dim_names
+from src.config.config_models import build_model_dir_name, get_dim_names, select_multimodel_members
 from src.processing.data_processing import (
     build_periods_model,
     drop_auxiliary_coords,
@@ -16,13 +16,17 @@ class Hindcast:
             base: str, 
             var: str,
             month_hcst: int,
-            models_available: list[str]
+            models_available: list[str],
+            *,
+            align_echam: bool = False,
     ):
         
+        self.align_echam = align_echam
         self.base = base
         self.var = var
         self.month_hcst = month_hcst
         self.models_available = models_available
+        self.multimodel_members = select_multimodel_members(models_available)
 
         self.periods = get_periods_aggregation()
 
@@ -57,8 +61,9 @@ class Hindcast:
 
             dims = get_dim_names(self.base, model)
 
-            #Média Ensemble
-            if model != "echam":
+            # Media ensemble quando o arquivo possui membros. Os arquivos
+            # ECHAM 1991-2020 preservam os 20 membros na dimensao ens.
+            if dims["member"] in da.dims:
                 da = da.mean(dim=dims["member"], skipna=True)
 
             #Conversão de precipitação (m/s -> mm/dia)
@@ -144,6 +149,9 @@ class Hindcast:
 
             return drop_auxiliary_coords(periods_loaded)
 
+    def _climatology_file_year_offset(self, model: str) -> int:
+        return int(self.align_echam and model == "echam" and self.month_hcst == 12)
+
     def load_years_climatology(
         self, 
         model: str
@@ -153,10 +161,10 @@ class Hindcast:
 
         start_year, end_year = get_climatology_period(self.base)
 
-        years_climatology = range(
-            start_year, 
-            end_year + 1
-        )
+        years_climatology = range(start_year, end_year + 1)
+        # Na média, dezembro de Y dos demais modelos corresponde ao
+        # arquivo ECHAM de rótulo Y+1. O último rótulo disponível é 2020.
+        offset = self._climatology_file_year_offset(model)
 
         periods_by_year = {
             period: []
@@ -165,10 +173,9 @@ class Hindcast:
 
         for year in years_climatology:
 
-            periods = self.load_year(
-                model, 
-                year
-            )
+            if offset and year + offset > 2020:
+                continue
+            periods = self.load_year(model, year + offset)
 
             for period, da in periods.items():
                 
@@ -199,6 +206,8 @@ class Hindcast:
             end_year + 1
         )
 
+        offset = self._climatology_file_year_offset(model)
+
         periods_by_year = {
             period: []
             for period in self.periods
@@ -206,10 +215,9 @@ class Hindcast:
 
         for year in years_climatology:
 
-            periods = self.load_year_members(
-                model, 
-                year
-            )
+            if offset and year + offset > 2020:
+                continue
+            periods = self.load_year_members(model, year + offset)
 
             for period, da in periods.items():
 
@@ -240,9 +248,16 @@ class Hindcast:
 
         model_hcsts = {}
         
-        for model in self.models_available: 
+        for model in self.multimodel_members:
 
             model_hcsts[model] = self.load_years_climatology(model)
+            if self.align_echam and model == "echam" and self.month_hcst == 12:
+                start, end = get_climatology_period(self.base)
+                # Sem dezembro de 2020, a média desse ano usa os demais modelos.
+                model_hcsts[model] = {
+                    key: da.reindex(year=range(start, end + 1))
+                    for key, da in model_hcsts[model].items()
+                }
 
         return model_hcsts
 
@@ -250,7 +265,7 @@ class Hindcast:
         '''Calcula a média multimodelo para todos os períodos de agregamento
         a partir dos modelos disponíveis na lista models_available'''  
 
-        if len(self.models_available) < 2:
+        if len(self.multimodel_members) < 2:
             raise ValueError(
                 "São necessários pelo menos 2 modelos para calcular o multimodelo."
             )
@@ -264,7 +279,7 @@ class Hindcast:
             arrays = [
                 hcst_models[model][period]
                 .expand_dims(model=[model])
-                for model in self.models_available
+                for model in self.multimodel_members
             ]
 
             multimodel[period] = (
@@ -292,7 +307,7 @@ class Hindcast:
         if model == "multimodel":
             hcst_models = {}
 
-            for available_model in self.models_available:
+            for available_model in self.multimodel_members:
                 hcst_models[available_model] = self.load_year(
                     available_model,
                     target_year
@@ -305,7 +320,7 @@ class Hindcast:
                 arrays = [
                     hcst_models[available_model][period]
                     .expand_dims(model=[available_model])
-                    for available_model in self.models_available
+                    for available_model in self.multimodel_members
                 ]
 
                 target[period] = (
@@ -350,71 +365,3 @@ class Hindcast:
             }
 
         return hcst_statistics
-
-    # def mean_std_anom_hindcast_gamma(self, model):
-    #     '''Calcula a média e o desvio padrão  da climatologia dos hindcasts'''
-    #     if model == "multimodel":
-    #         model_hcst = self.hindcast_multimodel(self.base, year_fcst, month_fcst, self.var)
-    #         hcst_mean = np.nanmean(model_hcst, axis = 0)
-    #         hcst_std = np.nanstd(model_hcst, axis = 0)
-    #         hcst_var = np.nanvar(model_hcst, axis = 0)
-    #         hcst_anomaly = (model_hcst) - (hcst_mean)
-    #     else:
-    #         hcst_dict = self.climatology_model_hcst(self.base, month_fcst, model, self.var)
-    #         model_hcst = self.dict_to_array(self.base, hcst_dict, ["mnth00","mnth01","mnth02","mnth03","mnth04","seas00","seas01","seas02"], self.var)
-    #         hcst_mean = np.nanmean(model_hcst, axis = 0)
-    #         hcst_std = np.nanstd(model_hcst, axis = 0)
-    #         hcst_anomaly = (model_hcst) - (hcst_mean)        
-
-    #     return model_hcst, hcst_mean, hcst_std, hcst_var, hcst_anomaly
-
-
-    # def get_periods_hcst(
-    #         self, 
-    #         model,
-    #         data: xr.DataArray,
-    #         year_hcst: int
-    # ) -> dict[str, xr.DataArray]:
-    #     '''Gera os agregados (acumulados/médias) para os trimestres e meses.
-    #     Importante: os períodos mensais devem vir antes dos sazonais no arquivo de configuração'''
-
-    #     periods_hcst = {} 
-
-    #     for period, (start, end) in self.periods.items():
-
-    #         is_mensal = period.startswith("mnth") 
-
-    #         if is_mensal:
-
-    #             new_date = date(year_hcst, self.month_hcst, 1) + relativedelta(months=start) #soma um mes
-                
-    #             ndays = calendar.monthrange(
-    #                 new_date.year, 
-    #                 new_date.month
-    #             )[1]
-
-    #             sel = select_month(start, end, data)    
-
-    #             if model != "echam" and self.var == "prec":
-    #                 sel = sel * ndays  
-    #             elif self.var == "t2mt":
-    #                 sel = sel - 273.15 
-
-    #             periods_hcst[period] = sel.squeeze()
-
-    #         else:
-
-    #             if model != "echam" and self.var == "prec":   
-    #                 periods_hcst[period] = aggregate_season(
-    #                     period,
-    #                     periods_hcst
-    #                 )        
-                    
-    #             elif model == "echam" or self.var == "t2mt":
-    #                 periods_hcst[period] = aggregate_season(
-    #                     period,
-    #                     periods_hcst,
-    #                     mean = True
-    #                 )        
-
-    #     return periods_hcst

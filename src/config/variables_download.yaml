@@ -17,3 +17,9 @@ t2mt:
       
     nmme_iri:
       variable: tref
+
+sst:
+    copernicus:
+      variable: sea_surface_temperature
+    nmme_iri:
+      variable: sst

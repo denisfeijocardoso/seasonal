@@ -98,124 +98,80 @@ def get_originating_centre(model: str) -> str:
     return model
 
 def download_hcstfile_nmme(
-        init_year: int, 
-        end_year: int, 
-        model: str, 
+        init_year: int,
+        end_year: int,
+        model: str,
         var: str
     ):
-
-    dates_climatology = pd.date_range(start=f"{init_year}-01-01", end=f"{end_year}-12-31", freq='ME')
+    """Baixa historicos NMME; CFS e GEOS podem completar lacunas com FORECAST."""
+    if var == "sst" and model in {"bam", "echam"}:
+        logger.info("NMME: %s nao possui SST; pulando download.", model)
+        return
 
     nmme_url = "https://iridl.ldeo.columbia.edu/SOURCES/.Models/.NMME"
-    
     var_download = VARIABLES_CONFIG[var]["nmme_iri"]["variable"]
-
     base_urls = {
         "cfs": f"{nmme_url}/.NCEP-CFSv2/.HINDCAST/.MONTHLY/.{var_download}/S",
-
-        "cfs_fcst": f"{nmme_url}/.NCEP-CFSv2/.FORECAST/.EARLY_MONTH_SAMPLES/.MONTHLY/{var_download}/S",
-
+        "cfs_fcst": f"{nmme_url}/.NCEP-CFSv2/.FORECAST/.EARLY_MONTH_SAMPLES/.MONTHLY/.{var_download}/S",
         "canesm": f"{nmme_url}/.CanSIPS-IC4/.CanESM5/.HINDCAST/.MONTHLY/.{var_download}/S",
-
         "gemnemo": f"{nmme_url}/.CanSIPS-IC4/.GEM5.2-NEMO/.HINDCAST/.MONTHLY/.{var_download}/S",
-
         "spear": f"{nmme_url}/.GFDL-SPEAR/.HINDCAST/.MONTHLY/.{var_download}/S",
-
-        "cesm": f"{nmme_url}/.COLA-RSMAS-CESM1/.MONTHLY/.{var_download}/S",  
-
-        "ccsm": f"{nmme_url}/.COLA-RSMAS-CCSM4/.MONTHLY/.{var_download}/S",  
-
-        "geos": f"{nmme_url}/.NASA-GEOSS2S/.HINDCAST/.MONTHLY/.{var_download}/S",  
-
-        "geos_fcst": f"{nmme_url}/.NASA-GEOSS2S/.FORECAST/.MONTHLY/.{var_download}/S",  
+        "cesm": f"{nmme_url}/.COLA-RSMAS-CESM1/.MONTHLY/.{var_download}/S",
+        "ccsm": f"{nmme_url}/.COLA-RSMAS-CCSM4/.MONTHLY/.{var_download}/S",
+        "geos": f"{nmme_url}/.NASA-GEOSS2S/.HINDCAST/.MONTHLY/.{var_download}/S",
+        "geos_fcst": f"{nmme_url}/.NASA-GEOSS2S/.FORECAST/.MONTHLY/.{var_download}/S",
     }
+    if model not in base_urls:
+        logger.warning("NMME: modelo sem rota historica cadastrada: %s; pulando.", model)
+        return
 
-    base_url_hcst = base_urls.get(model)
+    sources = [("historico", base_urls[model])]
+    if model in {"cfs", "geos"}:
+        sources.append(("forecast", base_urls[f"{model}_fcst"]))
+
     name_model_dir = build_model_dir_name(model)
-
+    dates_climatology = pd.date_range(
+        start=f"{init_year}-01-01", end=f"{end_year}-12-31", freq="ME"
+    )
     for date_clim in dates_climatology:
-
         year = date_clim.year
-
-        monthstr = date_clim.strftime('%b')
-
-        month_hcst =  f"{date_clim.month:02d}"
-
-        http_url = f"{base_url_hcst}/%280000%201%20{monthstr}%20{year}%29VALUES/data.nc"
-
-        download_path = (
-            PATH_HCST/
-            "nmme" / 
-            name_model_dir /
-            str(year)
+        download_path = PATH_HCST / "nmme" / name_model_dir / str(year)
+        file_path = download_path / (
+            f"{var}_monthly_{name_model_dir}_hcst_{year}{date_clim.month:02d}01.nc"
         )
-        
-        download_path.mkdir(
-            parents=True,
-            exist_ok=True
-        )
-
-        file_name = f"{var}_monthly_{name_model_dir}_hcst_{year}{month_hcst}01.nc"  
-
-        file_path = (
-            download_path / 
-            file_name
-        )
-
         if file_path.exists():
-            
-            logger.info(
-                f"NMME: Arquivo já existe, pulando o download: {file_path}"
-            )
-            
-        else:
+            logger.info("NMME: Arquivo ja existe, pulando o download: %s", file_path)
+            continue
 
-            base_url_hcst = base_urls.get(f"{model}_fcst")
-
-            http_url = f"{base_url_hcst}/%280000%201%20{monthstr}%20{year}%29VALUES/data.nc"
-
+        download_path.mkdir(parents=True, exist_ok=True)
+        temporary = file_path.with_name(file_path.name + ".part")
+        selection = f"/%280000%201%20{calendar.month_abbr[date_clim.month]}%20{year}%29VALUES/data.nc"
+        for source, base_url in sources:
+            http_url = base_url + selection
             try:
-
-                logger.info(
-                    f"Baixando {http_url}"
-                )
-
-                download_response = requests.get(
-                    http_url, 
-                    timeout=300
-                )
-
-                with open(file_path, "wb") as f:
-
-                    f.write(
-                        download_response.content
-                    )
-                
-                # Verifica se o arquivo é um NetCDF válido
-                xr.open_dataset(
-                    file_path,
-                    decode_times=False,
-                ).close()
-
-                logger.info(
-                    f"NMME: Arquivo baixado: {file_path}"
-                )
-
-            except requests.exceptions.RequestException as e:
-
-                logger.error(
-                    f"NMME: Erro ao acessar {http_url}: {e}"
-                )
-
-            except Exception as e:
-
-                file_path.unlink(
-                    missing_ok=True
-                )
-
+                temporary.unlink(missing_ok=True)
+                logger.info("NMME: Baixando %s (%s)", http_url, source)
+                with requests.get(http_url, timeout=300, stream=True) as response:
+                    response.raise_for_status()
+                    with temporary.open("wb") as target:
+                        for chunk in response.iter_content(chunk_size=1024 * 1024):
+                            if chunk:
+                                target.write(chunk)
+                with xr.open_dataset(temporary, decode_times=False) as dataset:
+                    if var_download not in dataset.data_vars or not dataset[var_download].size:
+                        raise ValueError(f"Variavel {var_download!r} ausente ou vazia no NetCDF")
+                    dataset[var_download].load()
+                temporary.replace(file_path)
+                logger.info("NMME: Arquivo baixado (%s): %s", source, file_path)
+                break
+            except Exception as exc:
+                temporary.unlink(missing_ok=True)
                 logger.warning(
-                    f"NMME: Arquivo inválido ou indisponível: {file_path} ({e})"
+                    "NMME: Tentativa %s falhou para %s: %s", source, file_path, exc
                 )
+        else:
+            logger.warning("NMME: Arquivo indisponivel nas rotas cadastradas: %s", file_path)
+
 
 def download_hcstfile_copernicus(
         init_year: int, 
@@ -225,6 +181,10 @@ def download_hcstfile_copernicus(
         model: str, 
         var: str
 ):
+    if var == "sst" and model in {"bam", "echam"}:
+        logger.info("C3S: %s nao possui SST; pulando download.", model)
+        return
+
     init_month = f"{init_month:02d}"
     end_month = f"{end_month:02d}"
 

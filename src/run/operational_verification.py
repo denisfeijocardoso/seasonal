@@ -366,7 +366,8 @@ def build_map_tasks(
     variables = select_variables(args.var)
     calibrations = select_calibrations(args.calibration)
     models_available = exclude_models(
-        get_models_available(args.base),
+        get_models_available(args.base)
+        + (["echam"] if args.model == "echam" else []),
         args.exclude_model,
     )
     models_to_run = select_models_to_run(
@@ -398,7 +399,8 @@ def build_diagram_tasks(
     variables = select_variables(args.var)
     calibrations = select_calibrations(args.calibration)
     models_available = exclude_models(
-        get_models_available(args.base),
+        get_models_available(args.base)
+        + (["echam"] if args.model == "echam" else []),
         args.exclude_model,
     )
     models_to_run = select_models_to_run(
