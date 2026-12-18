@@ -159,7 +159,7 @@ class Hindcast:
         '''Carrega os hindcasts de um determinado modelo 
         e gera os agregados para todo período de climatologia'''
 
-        start_year, end_year = get_climatology_period(self.base)
+        start_year, end_year = get_climatology_period(self.base, self.month_hcst)
 
         years_climatology = range(start_year, end_year + 1)
         # Na média, dezembro de Y dos demais modelos corresponde ao
@@ -199,7 +199,7 @@ class Hindcast:
     ) -> dict[str, xr.DataArray]:
         '''Carrega hindcasts com membros para todo o período climatológico.'''
 
-        start_year, end_year = get_climatology_period(self.base)
+        start_year, end_year = get_climatology_period(self.base, self.month_hcst)
 
         years_climatology = range(
             start_year, 
@@ -252,7 +252,7 @@ class Hindcast:
 
             model_hcsts[model] = self.load_years_climatology(model)
             if self.align_echam and model == "echam" and self.month_hcst == 12:
-                start, end = get_climatology_period(self.base)
+                start, end = get_climatology_period(self.base, self.month_hcst)
                 # Sem dezembro de 2020, a média desse ano usa os demais modelos.
                 model_hcsts[model] = {
                     key: da.reindex(year=range(start, end + 1))

@@ -63,6 +63,8 @@ src/config/variables_download.yaml
 src/config/paths.py
 ```
 
+O periodo climatologico e definido em `parameters_run.yaml`. Para Copernicus/C3S, janeiro usa 1994–2016 (23 anos) em todos os modelos e no multimodelo, devido a ausencia documentada do UKMO em janeiro de 1993. De fevereiro a dezembro, utiliza-se 1993–2016. O NMME utiliza 1991–2020 em todos os meses. A configuracao e aplicada a prontidao dos hindcasts para calculo, interpolacao operacional, observacoes, calibracao operacional e validacao cruzada. O download do arquivo historico continua tentando todos os anos de 1993–2016 para todos os modelos, inclusive UKMO em janeiro. Quando o CDS/MARS informa que um arquivo esta indisponivel, o download registra o aviso e segue para os demais anos.
+
 `models.yaml` define modelos, versoes, diretorios e a versao do multimodelo (`multimodel_version`). Essa versao controla a pasta de saida, por exemplo:
 
 ```text

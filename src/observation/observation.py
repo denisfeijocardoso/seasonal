@@ -29,7 +29,7 @@ class Observation:
     def get_climatology_dates(self) -> dict[int, list[pd.Timestamp]]:
         '''Gera um dicionário com todas as datas do período climatológico.'''
         
-        start_year, end_year = get_climatology_period(self.base)
+        start_year, end_year = get_climatology_period(self.base, self.month_obs)
 
         years_climatology = range(
             start_year, 

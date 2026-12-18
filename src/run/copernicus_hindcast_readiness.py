@@ -56,7 +56,7 @@ def build_hindcast_requirements(
     if month < 1 or month > 12:
         raise ValueError("Mes precisa estar entre 1 e 12")
 
-    start_year, end_year = get_climatology_period("copernicus")
+    start_year, end_year = get_climatology_period("copernicus", month)
     requirements: list[HindcastRequirement] = []
     for model in get_list_models("copernicus"):
         model_dir = build_model_dir_name(model)
@@ -86,7 +86,7 @@ def _valid_netcdf(path: Path) -> bool:
                 return False
             return all(size > 0 for size in dataset.sizes.values())
     except Exception:
-        return Falseva
+        return False
 
 
 def inspect_hindcasts(
@@ -243,6 +243,6 @@ def ensure_copernicus_hindcasts_ready(
         month,
         list(get_list_models("copernicus")),
         list(variables),
-        *get_climatology_period("copernicus"),
+        *get_climatology_period("copernicus", month),
     )
     return report

@@ -25,7 +25,7 @@ def interpolation_hindcast_model(
         month_hcst: int
 ) -> None:
     
-    start_year, end_year = get_climatology_period(base)
+    start_year, end_year = get_climatology_period(base, month_hcst)
     years_climatology = range(start_year, end_year + 1)
 
     month_hcst = f"{month_hcst:02d}"

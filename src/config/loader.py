@@ -18,11 +18,16 @@ def get_periods_aggregation() -> list[str]:
     return PARAMETERS_RUN["periods"]
 
 def get_climatology_period(
-        base: str
+    base: str,
+    month: int | None = None,
 ) -> tuple[int, int]:
-    
-    climatology = PARAMETERS_RUN["bases"][base]["climatology"]
-
-    return climatology["start_year"], climatology["end_year"]
+    """Return the configured climatology, including any monthly override."""
+    base_config = PARAMETERS_RUN["bases"][base]
+    climatology = base_config["climatology"]
+    override = base_config.get("climatology_by_month", {}).get(month, {})
+    return (
+        override.get("start_year", climatology["start_year"]),
+        override.get("end_year", climatology["end_year"]),
+    )
 
 

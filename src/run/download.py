@@ -1,6 +1,6 @@
 from src.data.download_data import download_hcstfile_nmme, download_hcstfile_copernicus
 from src.data.download_data import download_realtime_nmme, download_realtime_copernicus
-from src.config.loader import PARAMETERS_RUN
+from src.config.loader import PARAMETERS_RUN, get_climatology_period
 from src.config.paths import PATH_HCST
 from src.config.config_models import build_model_dir_name, get_list_models
 
@@ -96,12 +96,9 @@ def download_hindcast_c3s(
         month_fcst: int, 
     ):
     """ Executa o download dos hindcasts do Copernicus Climate Data Store (C3S),
-    para todo o período climatológico, dado um modelo, variável e mês específicos."""
+    para o período de arquivo histórico, dado um modelo, variável e mês específicos."""
 
-    #Define climatology
-    years_climatology = PARAMETERS_RUN["bases"]["copernicus"]["climatology"]
-    start_year = years_climatology["start_year"]
-    end_year = years_climatology["end_year"]
+    start_year, end_year = get_climatology_period("copernicus")
 
     for year in range(start_year, end_year + 1):
 
@@ -123,9 +120,7 @@ def download_hindcast_nmme(
     para todo o período climatológico, dado um modelo, variável e mês específicos."""
 
     #Define climatology
-    years_climatology = PARAMETERS_RUN["bases"]["nmme"]["climatology"]
-    start_year = years_climatology["start_year"]
-    end_year = years_climatology["end_year"]
+    start_year, end_year = get_climatology_period("nmme", month_fcst)
 
     download_hcstfile_nmme(
         start_year,
@@ -148,10 +143,7 @@ def find_missing_c3s_hindcasts() -> dict[str, dict[str, list[int]]]:
     models = get_list_models("copernicus")
     variables = PARAMETERS_RUN["variables"]
 
-    years_climatology = PARAMETERS_RUN["bases"]["copernicus"]["climatology"]
-    start_year = years_climatology["start_year"]
-    end_year = years_climatology["end_year"]
-
+    start_year, end_year = get_climatology_period("copernicus")
     missing: dict[str, dict[str, list[int]]] = {}
 
     for model in models:

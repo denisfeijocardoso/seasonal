@@ -28,8 +28,8 @@ class CrossValidationContext:
     nocalib_members: dict[str, dict[str, xr.DataArray]]
 
 
-def get_cross_validation_years(base: str) -> list[int]:
-    start_year, end_year = get_climatology_period(base)
+def get_cross_validation_years(base: str, month: int | None = None) -> list[int]:
+    start_year, end_year = get_climatology_period(base, month)
     return list(range(start_year, end_year + 1))
 
 
@@ -74,7 +74,7 @@ def build_cross_validation_context(
     include_regr_correlations: bool = False,
 ) -> CrossValidationContext:
 
-    years = get_cross_validation_years(base)
+    years = get_cross_validation_years(base, month_hcst)
     periods = get_periods_aggregation()
 
     obs = Observation(

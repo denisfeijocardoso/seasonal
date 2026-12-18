@@ -5,10 +5,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from src.config.loader import get_climatology_period
+
 from .palettes import verification_palette
 from .seasonal_map_common import (
     BASE_PREFIX,
-    CLIMATOLOGY_LABELS,
     MULTIMODEL_BASE_PREFIX,
     REGIONS,
     MapStyle,
@@ -116,7 +117,7 @@ def run_python_maps_verification(
                         product.metric_title,
                         var,
                     ),
-                    _verification_title_line_2(base, var, product.product_name),
+                    _verification_title_line_2(base, var, product.product_name, month_hcst),
                     history_title(ds, forecast=False),
                 )
 
@@ -283,8 +284,10 @@ def _verification_title_line_2(
     base: str,
     var: str,
     product_name: str,
+    month_hcst: int | None = None,
 ) -> str:
-    years = CLIMATOLOGY_LABELS[base]
+    start_year, end_year = get_climatology_period(base, month_hcst)
+    years = f"{start_year} - {end_year}"
 
     if product_name == "bias":
         if var == "prec":

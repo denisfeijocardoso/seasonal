@@ -8,6 +8,9 @@ bases:
     climatology:
       start_year: 1993
       end_year: 2016
+    climatology_by_month:
+      1:
+        start_year: 1994
 
 variables:
   - prec

@@ -20,7 +20,7 @@ from src.config.config_models import (
     build_model_dir_name,
     build_model_title,
 )
-from src.config.loader import get_periods_aggregation
+from src.config.loader import get_climatology_period, get_periods_aggregation
 from src.io.realtime_writer import compute_period_names
 from src.plotting.seasonal_map_common import (
     BASE_PREFIX,
@@ -165,6 +165,7 @@ def run_python_diagrams_verification(
                     base,
                     model,
                     type_calibration,
+                    month_hcst,
                 )
 
                 for region_name, coords in REGIONS.items():
@@ -254,6 +255,7 @@ def get_titles(
     base: str,
     model: str,
     calib: str,
+    month_hcst: int | None = None,
 ) -> tuple[str, str]:
     var_names = {
         "prec": "PRECIPITATION",
@@ -264,10 +266,8 @@ def get_titles(
         "uppertercile": "IN UPPER TERCILE",
         "positiveanom": "POS. OR NEG. {var} ANOMALY",
     }
-    base_years = {
-        "nmme": "(1991 - 2020)",
-        "copernicus": "(1993 - 2016)",
-    }
+    start_year, end_year = get_climatology_period(base, month_hcst)
+    base_years = f"({start_year} - {end_year})"
     calib_labels = {
         "regr": "REGR.",
         "cox": "COX",
@@ -281,10 +281,10 @@ def get_titles(
     if product == "positiveanom":
         title2 = (
             f"{product_suffix[product].format(var=var_names[var])} "
-            f"{base_years[base]}"
+            f"{base_years}"
         )
     else:
-        title2 = f"{var_names[var]} {product_suffix[product]} {base_years[base]}"
+        title2 = f"{var_names[var]} {product_suffix[product]} {base_years}"
 
     if model == "multimodel":
         group = {"nmme": "A", "copernicus": "B"}[base]
